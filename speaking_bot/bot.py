@@ -1106,14 +1106,13 @@ async def _post_lesson_to_channel(data: dict, emoji: str, kind_label: str, max_q
         logger.warning("CHANNEL_ID sozlanmagan, kanal posti o'tkazib yuborildi.")
         return
 
-    text = channel_content.format_lesson_message(data, emoji, kind_label)
+    quiz = channel_content.valid_quiz_items(data.get("quiz"))[:max_quiz]
+    text = channel_content.format_lesson_message(data, emoji, kind_label, quiz_count=len(quiz))
     text += _channel_footer()
     await bot.send_message(CHANNEL_ID, text, parse_mode="HTML")
 
-    for q in data.get("quiz", [])[:max_quiz]:
-        options = q.get("options", [])
-        if len(options) < 2:
-            continue
+    for q in quiz:
+        options = q["options"]
         try:
             await bot.send_poll(
                 chat_id=CHANNEL_ID,
@@ -1137,10 +1136,39 @@ def _channel_footer() -> str:
     return f"\n\n━━━━━━━━━━━━━━━━━━\n📢 @{username} | t.me/{username}"
 
 
+async def _generate_lesson_with_quiz(generator, needed: int) -> dict:
+    """Dars generatsiya qiladi; yaroqli testlar `needed` tadan kam chiqsa,
+    qayta urinadi (3 martagacha). Hammasi kam chiqsa, eng ko'p testli
+    variantni qaytaradi."""
+    best = None
+    last_error = None
+    for attempt in range(3):
+        try:
+            data = await generator()
+        except Exception as e:
+            last_error = e
+            logger.warning("Dars generatsiyasida xatolik (urinish %d): %s", attempt + 1, e)
+            continue
+        count = len(channel_content.valid_quiz_items(data.get("quiz")))
+        if best is None or count > best[0]:
+            best = (count, data)
+        if count >= needed:
+            break
+        logger.warning("Faqat %d ta yaroqli test chiqdi (kerak: %d), qayta urinilmoqda...", count, needed)
+    if best is None:
+        raise last_error or RuntimeError("Dars generatsiya qilinmadi")
+    return best[1]
+
+
+# Har bir post turi uchun kanalga yuboriladigan testlar soni
+IDIOM_QUIZ_COUNT = 4
+PHRASAL_QUIZ_COUNT = 2
+
+
 async def post_idiom_lesson():
     try:
-        data = await channel_content.generate_idiom_lesson()
-        await _post_lesson_to_channel(data, "💬", "Kunlik Idiom", max_quiz=2)
+        data = await _generate_lesson_with_quiz(channel_content.generate_idiom_lesson, IDIOM_QUIZ_COUNT)
+        await _post_lesson_to_channel(data, "💬", "Kunlik Idiom", max_quiz=IDIOM_QUIZ_COUNT)
     except Exception:
         logger.exception("Idiom postini generatsiya/yuborishda xatolik")
 
@@ -1186,8 +1214,8 @@ async def post_idea_bank():
 
 async def post_phrasal_verb_lesson():
     try:
-        data = await channel_content.generate_phrasal_verb_lesson()
-        await _post_lesson_to_channel(data, "🔗", "Kunlik Phrasal Verb", max_quiz=2)
+        data = await _generate_lesson_with_quiz(channel_content.generate_phrasal_verb_lesson, PHRASAL_QUIZ_COUNT)
+        await _post_lesson_to_channel(data, "🔗", "Kunlik Phrasal Verb", max_quiz=PHRASAL_QUIZ_COUNT)
     except Exception:
         logger.exception("Phrasal verb postini generatsiya/yuborishda xatolik")
 

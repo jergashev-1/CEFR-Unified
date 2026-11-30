@@ -90,7 +90,7 @@ Bu ikkala maydon ham JSON obyektining eng yuqori darajasida ("title" va
 async def _call_groq(system_prompt: str, user_prompt: str) -> dict:
     response = await client.chat.completions.create(
         model=GROQ_CHAT_MODEL,
-        max_tokens=2000,
+        max_tokens=3500,
         temperature=0.9,
         messages=[
             {"role": "system", "content": system_prompt},
@@ -240,7 +240,7 @@ def format_idea_bank_message(data: dict) -> str:
     )
 
 
-def format_lesson_message(data: dict, emoji: str, kind_label: str) -> str:
+def format_lesson_message(data: dict, emoji: str, kind_label: str, quiz_count: int = 4) -> str:
     examples = "\n".join(f"• {ex}" for ex in data.get("examples", []))
     level_line = f" ({data['level']} daraja)" if "level" in data else ""
 
@@ -252,11 +252,49 @@ def format_lesson_message(data: dict, emoji: str, kind_label: str) -> str:
     if extra_lines:
         extra_lines += "\n"
 
+    quiz_line = (
+        f"\n\n👇 Bilimingizni tekshiring — pastdagi {quiz_count} ta savolga javob bering!"
+        if quiz_count > 0 else ""
+    )
     return (
         f"{emoji} <b>{kind_label}{level_line}</b>\n\n"
         f"<b>{data['title']}</b>\n"
         f"{extra_lines}"
         f"{data['explanation']}\n\n"
-        f"<b>Misollar:</b>\n{examples}\n\n"
-        f"👇 Bilimingizni tekshiring — pastdagi 4 ta savolga javob bering!"
+        f"<b>Misollar:</b>\n{examples}"
+        f"{quiz_line}"
     )
+
+
+def valid_quiz_items(items) -> list:
+    """Model qaytargan testlardan faqat YAROQLILARINI qoldiradi: savol matni
+    bor, kamida 2 ta noyob variant bor, to'g'ri javob indeksi to'g'ri.
+    (Telegram quiz so'rovnomasi shuni talab qiladi.)"""
+    valid = []
+    for q in items or []:
+        if not isinstance(q, dict):
+            continue
+        question = str(q.get("question", "")).strip()
+        options = [str(o).strip() for o in (q.get("options") or []) if str(o).strip()]
+        try:
+            idx = int(q.get("correct_index"))
+        except (TypeError, ValueError):
+            continue
+        if not question or not (0 <= idx < len(options)):
+            continue
+        correct_text = options[idx]
+        unique, seen = [], set()
+        for o in options:
+            if o.lower() not in seen:
+                seen.add(o.lower())
+                unique.append(o)
+        if len(unique) < 2:
+            continue
+        new_idx = next(i for i, o in enumerate(unique) if o.lower() == correct_text.lower())
+        valid.append({
+            "question": question,
+            "options": unique,
+            "correct_index": new_idx,
+            "explanation": str(q.get("explanation") or "").strip(),
+        })
+    return valid
