@@ -135,6 +135,43 @@ async def submit_writing(
 
 
 # ---------------------------------------------------------------------------
+# WRITING: 3 ta vazifa bajarilgach umumiy natija (75 ballik standart shkala)
+# ---------------------------------------------------------------------------
+def _overall_band(standard: int) -> str:
+    """75 ballik standart shkala bo'yicha CEFR daraja (rasmiy Multilevel
+    jadvali): C1 65-75, B2 51-64, B1 38-50, undan past - B1 dan past."""
+    if standard >= 65:
+        return "C1"
+    if standard >= 51:
+        return "B2"
+    if standard >= 38:
+        return "B1"
+    return "B1 dan past"
+
+
+@app.post("/api/writing-overall")
+async def writing_overall(
+    score_1_1: int = Form(...),
+    score_1_2: int = Form(...),
+    score_2: int = Form(...),
+):
+    maxes = {k: WRITING_TASKS[k]["max_score"] for k in ("1.1", "1.2", "2")}
+    s11 = max(0, min(maxes["1.1"], score_1_1))
+    s12 = max(0, min(maxes["1.2"], score_1_2))
+    s2 = max(0, min(maxes["2"], score_2))
+    raw_sum = s11 + s12 + s2
+    standard = get_standard_score(raw_sum)
+    return {
+        "raw_sum": raw_sum,
+        "max_raw_sum": sum(maxes.values()),
+        "standard_score": standard,
+        "band": _overall_band(standard),
+        "scores": {"1.1": s11, "1.2": s12, "2": s2},
+        "maxes": maxes,
+    }
+
+
+# ---------------------------------------------------------------------------
 # SPEAKING: qismlar ro'yxati
 # ---------------------------------------------------------------------------
 @app.get("/api/speaking-parts")

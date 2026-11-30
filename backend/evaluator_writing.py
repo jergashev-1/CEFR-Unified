@@ -8,8 +8,10 @@ import asyncio
 import json
 import logging
 import os
+import random
 import re
 import time
+from collections import deque
 
 from rubrics import TASKS
 
@@ -266,7 +268,145 @@ commentary or explanation, and do not translate or add anything in any
 other language."""
 
 
-def _letter_email_instruction() -> str:
+# ---------------------------------------------------------------------------
+# Mavzu banklari: model erkin tanlasa, bir xil mavzularga qaytaveradi.
+# Shuning uchun har safar bankdan TASODIFIY (yaqinda berilmagan) mavzu
+# tanlanadi, model esa faqat shu mavzu ustida yozadi.
+# ---------------------------------------------------------------------------
+LETTER_SCENARIOS = [
+    "a sports centre that launched a new mobile app for booking courts",
+    "a community centre that started weekly cooking workshops",
+    "an online language academy that updated its learning app",
+    "a gym that introduced a new membership card system",
+    "a hotel that renovated its restaurant and breakfast service",
+    "a bookshop that started an online ordering and delivery service",
+    "a university cafeteria that changed its menu and prices",
+    "a cinema that introduced reserved seating and a loyalty programme",
+    "a local bus company that changed its timetable and routes",
+    "an airline that introduced a new online check-in app",
+    "a supermarket that started self-checkout machines",
+    "a coffee shop that launched a loyalty card",
+    "a museum that opened a new interactive exhibition",
+    "a zoo that introduced a night-time tour",
+    "a swimming pool that changed its opening hours",
+    "a private school that started an after-school club",
+    "a language school that began evening classes",
+    "a car-sharing company that opened new pick-up points",
+    "a bike-rental service that added electric bikes",
+    "a bank that launched a new mobile banking app",
+    "a clothing store that introduced online returns",
+    "a food-delivery company that changed its delivery fees",
+    "a photography club that organised a weekend workshop",
+    "a hiking club that planned a mountain trip",
+    "a recycling company that put new sorting bins in your neighbourhood",
+    "a neighbourhood committee that planned a new playground in the park",
+    "a theatre that started student discount tickets",
+    "a music school that launched online lessons",
+    "a dental clinic that introduced online appointments",
+    "a pharmacy that started home delivery",
+    "a travel agency that began offering city-break packages",
+    "a concert hall that changed its ticket system",
+    "a shopping centre that opened a new food court",
+    "a co-working space that introduced day passes",
+    "a yoga studio that started morning classes",
+    "a volunteer organisation that is looking for helpers for a charity event",
+    "a town council that introduced free public wifi",
+    "an electronics shop that launched a repair service",
+    "a taxi app that added a new payment method",
+    "a student dormitory that installed a new laundry system",
+    "an online learning platform that released a course on digital skills",
+    "a company that introduced flexible working hours for its staff",
+    "a restaurant that launched a new vegetarian menu",
+    "a train operator that started a quiet carriage",
+    "a school that organised an international exchange programme",
+    "a fitness app that introduced group challenges",
+    "a language exchange club that began weekly meetings",
+    "a festival organiser that moved the event to a new location",
+    "a car repair garage that introduced online booking",
+    "a childcare centre that extended its opening hours",
+    "a university that opened its study rooms 24 hours a day during exams",
+    "a farmers' market that opened in your area",
+    "a cooking school that started a baking course",
+    "an art gallery that began offering evening tours",
+    "a ski resort that introduced a new ticket pass",
+    "a mobile phone company that changed its internet packages",
+    "a public transport app that added live bus tracking",
+    "a local newspaper that launched a readers' feedback page",
+    "a charity shop that is asking for clothing donations",
+    "a swimming club that organised a competition for beginners",
+    "a board-game cafe that opened near your home",
+    "an e-book service that introduced a monthly subscription",
+    "a computer club that started coding lessons for teenagers",
+    "a campsite that added new facilities",
+    "a garden centre that started plant workshops",
+    "a pet shelter that is looking for foster families",
+    "a wedding hall that updated its booking policy",
+    "a tutoring centre that launched an online homework helper",
+    "a car park operator that introduced payment by app",
+    "a tourist information office that created a visitor survey",
+    "a youth centre that opened a new games room",
+    "a book club that changed its meeting day",
+    "a hospital that introduced a new visitor policy",
+    "a post office that launched parcel lockers",
+    "a cleaning service that offered a discount to new customers",
+    "a driving school that introduced an online theory course",
+    "a university that opened a new sports hall for students",
+    "a start-up that is testing a new language-learning game",
+    "a holiday camp that planned a summer programme for teenagers",
+]
+
+ESSAY_TOPICS = [
+    "standardized testing in schools", "homeschooling versus traditional schooling",
+    "university tuition fees", "homework in schools", "online learning versus classroom learning",
+    "taking a gap year before university", "teaching coding in all schools",
+    "grades and student stress", "bilingual education", "free university education",
+    "the advantages of artificial intelligence", "the risks of artificial intelligence",
+    "social media and society", "screen time for children", "self-driving cars",
+    "robots replacing human jobs", "digital money and cryptocurrency",
+    "privacy and online surveillance", "video games and violence", "influencers and online fame",
+    "fake news and media literacy", "space exploration", "genetic engineering",
+    "wearable health technology", "climate change", "plastic pollution",
+    "renewable energy sources", "deforestation", "overpopulation", "water shortage",
+    "protecting wildlife", "fast fashion", "electric cars", "nuclear energy",
+    "recycling programmes", "air pollution in big cities", "healthy lifestyle habits",
+    "the fast food industry", "mental health awareness", "lack of sleep in modern life",
+    "vaccination policies", "alternative medicine", "obesity", "stress at work",
+    "ageing populations and healthcare", "organic food", "gender equality at work",
+    "the gap between rich and poor", "immigration", "freedom of speech",
+    "crime and punishment", "reducing poverty", "minimum wage", "volunteer work",
+    "single-parent families", "arranged marriage versus love marriage",
+    "traditional culture versus modern life", "disappearing languages",
+    "protecting cultural heritage", "animal rights", "zoos", "working from home",
+    "the four-day working week", "freelancing and the gig economy",
+    "companies and social responsibility", "retirement age", "advertising aimed at children",
+    "borrowing money and financial education", "automation and the future of jobs",
+    "work-life balance", "public transport versus private cars", "city growth and urbanization",
+    "tourism and local communities", "space tourism", "traffic jams in cities",
+    "living in a big city versus a small town", "smartphones in schools",
+    "libraries in the digital age", "e-books versus printed books",
+    "reality TV", "beauty standards and social pressure", "minimalism and consumer culture",
+    "compulsory voting", "the role of government in private life",
+    "globalization and local businesses", "learning a second language",
+    "historical sites and tourism", "the importance of team sports",
+    "money and happiness", "the influence of celebrities", "online shopping versus shopping in stores",
+    "children and household chores", "the benefits of reading", "street food and healthy eating",
+]
+
+_ESSAY_TEXT_TYPES = ["blog post", "blog post", "forum post", "article"]
+
+_RECENT = {"letter": deque(maxlen=25), "essay": deque(maxlen=30)}
+
+
+def _pick_fresh(items: list, kind: str) -> str:
+    """Bankdan tasodifiy, YAQINDA berilmagan elementni tanlaydi."""
+    recent = _RECENT[kind]
+    pool = [x for x in items if x not in recent] or list(items)
+    choice = random.choice(pool)
+    recent.append(choice)
+    return choice
+
+
+def _letter_email_instruction(scenario: str) -> str:
     """Task 1.1 va 1.2 uchun UMUMIY email xabarni generatsiya qilish ko'rsatmasi.
     Haqiqiy imtihonda ikkala xatga ham bir xil email keladi; faqat xat yozish
     ko'rsatmasi (norasmiy / rasmiy) farq qiladi."""
@@ -287,16 +427,17 @@ Best regards,
 The City Library Team
 ---
 
-NOW write your own original message of the same kind from a DIFFERENT
-organisation about a DIFFERENT situation (for example a sports club, an online
-course, a local cafe, a mobile app or an employer; do NOT reuse the library
-topic). Rules:
+NOW write your own original message of the same kind. The organisation and the
+situation are given at the very end of these instructions (do NOT reuse the
+library topic). Rules:
 - A short greeting, two short sentences that describe the situation, exactly 3
   clearly numbered points the reader is asked to write about, and a short
   sign-off with the organisation's name.
 - The whole message must be under 75 words.
 - Write ONLY the message itself. Do NOT add any instruction about writing a
-  letter, no heading, no commentary, and not the word EXAMPLE."""
+  letter, no heading, no commentary, and not the word EXAMPLE.""" + (
+        f"\n\nORGANISATION AND SITUATION FOR THIS MESSAGE (use exactly this): {scenario}."
+    )
 
 
 # Ikkala xatga BIR XIL email keladi, farqi faqat shu ko'rsatmada:
@@ -307,7 +448,7 @@ _LETTER_TASK_INSTRUCTIONS = {
 }
 
 
-def _essay_prompt_instruction() -> str:
+def _essay_prompt_instruction(topic: str, text_type: str) -> str:
     """Task 2 uchun QISQA shart (Multilevel formati): kontekst + savol +
     standart yakuniy ko'rsatma."""
     return """Write ONE short writing task in the style of the EXAMPLE below.
@@ -318,16 +459,18 @@ EXAMPLE:
 Many people can no longer imagine life without social media. Do you think social media brings more benefit or harm to our lives? Give your opinion and support it with examples. Write your blog post.
 ---
 
-NOW write your own original task on a DIFFERENT, everyday subject (for example
-technology, health, education, travel, work, the environment, family or
-society; do NOT reuse social media). Rules:
+NOW write your own original task on the subject given at the very end of these
+instructions (do NOT write about the subject of the example). Rules:
 - 3 or 4 short sentences: one sentence that sets the context, one question that
   asks for an opinion, then the closing instruction "Give your opinion and
-  support it with examples." followed by "Write your blog post." (you may say
-  "article" or "forum post" instead of "blog post").
+  support it with examples." followed by the final sentence given at the end
+  of these instructions.
 - The whole task must be between 30 and 45 words. NEVER write more than 45 words.
 - Write ONLY the task text, with no heading, no commentary, and not the word
-  EXAMPLE."""
+  EXAMPLE.""" + (
+        f"\n\nSUBJECT OF THE TASK (the task must be about this): {topic}"
+        f"\nFINAL SENTENCE (use exactly): Write your {text_type}."
+    )
 
 
 def _clean_letter_email(text: str) -> str:
@@ -534,7 +677,7 @@ async def _get_letter_email(task_key: str, user_key, force_new: bool) -> str:
         return entry["email"]
 
     email = await _generate_with_length_guard(
-        _letter_email_instruction(), min_words=30, max_words=90, target_words=65,
+        _letter_email_instruction(_pick_fresh(LETTER_SCENARIOS, "letter")), min_words=30, max_words=90, target_words=65,
         cleaner=_clean_letter_email,
     )
     if email and user_key is not None:
@@ -561,7 +704,7 @@ async def generate_task_prompt(task_key: str, user_key=None, force_new: bool = F
         return f"{email}\n\n{_LETTER_TASK_INSTRUCTIONS[task_key]}"
 
     text = await _generate_with_length_guard(
-        _essay_prompt_instruction(), min_words=15, max_words=55, target_words=40,
+        _essay_prompt_instruction(_pick_fresh(ESSAY_TOPICS, "essay"), random.choice(_ESSAY_TEXT_TYPES)), min_words=15, max_words=55, target_words=40,
     )
     if not text:
         raise RuntimeError("Mavzu generatsiya qilinmadi (bo'sh javob)")
