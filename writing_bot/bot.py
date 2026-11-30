@@ -496,6 +496,18 @@ async def show_results(callback: CallbackQuery):
     await send_results(callback.message.chat.id, callback.from_user.id)
 
 
+def _overall_band(standard: int) -> str:
+    """75 ballik standart shkala bo'yicha CEFR daraja (rasmiy Multilevel
+    jadvali): C1 65-75, B2 51-64, B1 38-50, undan past - B1 dan past."""
+    if standard >= 65:
+        return "C1"
+    if standard >= 51:
+        return "B2"
+    if standard >= 38:
+        return "B1"
+    return "B1 dan past"
+
+
 async def send_results(chat_id: int, user_id: int):
     name = user_names.get(user_id, "Siz")
     try:
@@ -528,6 +540,8 @@ async def send_results(chat_id: int, user_id: int):
         std_score = get_standard_score(raw_sum)
         lines.append(f"\n🎯 Jami (Expert bahosi): <b>{raw_sum}/16</b>")
         lines.append(f"🏁 Standard ball: <b>{std_score}/75</b>")
+        lines.append(f"📊 CEFR daraja: <b>{_overall_band(std_score)}</b>")
+        lines.append("<i>(Multilevel Writing jadvaliga asoslangan taxminiy hisob)</i>")
         lines.append(f"\nTabriklaymiz, {name}! 🎉")
     else:
         lines.append("\nYakuniy Standard ball uchun barcha 3 ta vazifani bajaring.")
